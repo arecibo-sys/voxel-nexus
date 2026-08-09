@@ -91,6 +91,28 @@ if(!isTouch){sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.ca
 scene.add(sun, new THREE.AmbientLight(0x33406a,.85));
 const playerGlow = new THREE.PointLight(0x39d7ff,1.4,18); scene.add(playerGlow);
 
+// ---------- player robot (visible voxel bot, third-person) ----------
+const bot=new THREE.Group();
+{
+  const mBody=new THREE.MeshStandardMaterial({color:0x3a4660,roughness:.55,metalness:.75});
+  const mDark=new THREE.MeshStandardMaterial({color:0x1c2230,roughness:.7,metalness:.6});
+  const mGlow=new THREE.MeshStandardMaterial({color:0x39d7ff,emissive:0x39d7ff,emissiveIntensity:2.2,roughness:.3});
+  const bx=(w,h,d,x,y,z,m)=>{const q=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);q.position.set(x,y,z);if(!isTouch){q.castShadow=true}bot.add(q);return q};
+  bx(1.0,1.1,.7, 0,.15,0, mBody);            // torso
+  bx(.72,.28,.5, 0,.85,0, mDark);            // neck
+  bx(.8,.62,.72, 0,1.28,0, mBody);           // head
+  bx(.56,.14,.1, 0,1.32,.38, mGlow);         // visor
+  bx(.3,.7,.34, -.72,.1,0, mDark);           // arm L
+  bx(.3,.7,.34,  .72,.1,0, mDark);           // arm R
+  bx(.16,.16,.6, .72,-.1,.35, mGlow);        // arm cannon
+  const legL=bx(.32,.75,.4, -.26,-.95,0, mDark);
+  const legR=bx(.32,.75,.4,  .26,-.95,0, mDark);
+  bx(.5,.2,.14, 0,.15,-.42, mGlow);          // core reactor (back)
+  const thr=bx(.36,.2,.3, 0,-.62,-.3, mGlow);// thruster
+  bot.userData={legL,legR,thr};
+}
+scene.add(bot);
+
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
 // ---------- biomes (radial palette evolution) ----------
@@ -455,8 +477,21 @@ function stepPlayer(dt){
     fireBolt(P.pos.clone().addScaledVector(dir,1.2).add(new THREE.Vector3(0,-.2,0)),dir,true,55,P.dmg);
     sfx('shot');
   }
-  camera.position.copy(P.pos);
-  camera.rotation.set(P.pitch,P.yaw,0,'YXZ');
+  // visible robot follows player position, faces move/aim direction
+  bot.position.set(P.pos.x,P.pos.y-.55,P.pos.z);
+  bot.rotation.y=P.yaw;
+  const spd=Math.hypot(P.vel.x,P.vel.z);
+  const swing=Math.sin(performance.now()*.012)*Math.min(.7,spd*.09);
+  bot.userData.legL.rotation.x=swing; bot.userData.legR.rotation.x=-swing;
+  bot.userData.thr.visible=!P.onGround;
+  // third-person chase camera with collision-safe boom
+  const camDir=new THREE.Vector3(0,0,1).applyEuler(new THREE.Euler(P.pitch,P.yaw,0,'YXZ'));
+  const boom=6.5;
+  const camPos=P.pos.clone().addScaledVector(camDir,boom).add(new THREE.Vector3(0,1.6,0));
+  const cgh=groundHeight(camPos.x,camPos.z)+.6;
+  if(camPos.y<cgh)camPos.y=cgh;
+  camera.position.lerp(camPos,Math.min(1,dt*10));
+  camera.lookAt(P.pos.x,P.pos.y+.8,P.pos.z);
   playerGlow.position.copy(P.pos);
 }
 
