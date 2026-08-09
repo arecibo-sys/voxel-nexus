@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Voxel Nexus</title>
+<style>
+:root{--accent:#39d7ff;--bg:#04060c}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);font-family:-apple-system,"SF Pro",Segoe UI,Roboto,sans-serif;color:#dfeaf2;touch-action:none;overscroll-behavior:none}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+.bar{position:fixed;left:16px;height:8px;width:180px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;transition:width .15s}
+#hpBar{bottom:34px}#hpBar i{background:linear-gradient(90deg,#ff4d6d,#ff8fa3);width:100%}
+#enBar{bottom:18px}#enBar i{background:linear-gradient(90deg,#39d7ff,#8be9ff);width:100%}
+#stats{position:fixed;top:calc(12px + env(safe-area-inset-top));left:16px;font-size:13px;line-height:1.5;text-shadow:0 1px 4px #000;opacity:.92}
+#biome{position:fixed;top:calc(12px + env(safe-area-inset-top));right:16px;font-size:12px;letter-spacing:2px;text-transform:uppercase;text-shadow:0 1px 4px #000;opacity:.8}
+#toast{position:fixed;top:22%;left:50%;transform:translateX(-50%);font-size:16px;font-weight:600;letter-spacing:1px;color:#aef4ff;text-shadow:0 0 12px #39d7ff;opacity:0;transition:opacity .3s;text-align:center;pointer-events:none}
+#cross{position:fixed;left:50%;top:50%;width:14px;height:14px;transform:translate(-50%,-50%);opacity:.85}
+#cross:before,#cross:after{content:"";position:absolute;background:#aef4ff;box-shadow:0 0 6px #39d7ff}
+#cross:before{left:6px;top:0;width:2px;height:14px}
+#cross:after{top:6px;left:0;width:14px;height:2px}
+#overlay{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 35%,#0c1630 0%,#04060c 70%);text-align:center;padding:24px;cursor:pointer}
+#overlay h1{font-size:min(11vw,58px);font-weight:800;letter-spacing:4px;background:linear-gradient(90deg,#39d7ff,#b78bff,#ff9d5c);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(57,215,255,.45))}
+#overlay p{margin-top:14px;font-size:15px;opacity:.8;max-width:520px;line-height:1.6}
+#overlay .go{margin-top:30px;padding:14px 44px;border:1px solid #39d7ff;border-radius:30px;font-size:16px;letter-spacing:2px;color:#aef4ff;box-shadow:0 0 24px rgba(57,215,255,.35),inset 0 0 14px rgba(57,215,255,.15);animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+#overlay .keys{margin-top:22px;font-size:12px;opacity:.55;line-height:1.7}
+.stick{position:fixed;bottom:26px;width:120px;height:120px;border-radius:50%;border:2px solid rgba(174,244,255,.35);background:rgba(57,215,255,.06);display:none;z-index:10}
+.stick .nub{position:absolute;left:50%;top:50%;width:48px;height:48px;border-radius:50%;background:rgba(174,244,255,.4);transform:translate(-50%,-50%)}
+#jumpBtn{position:fixed;right:26px;bottom:150px;width:64px;height:64px;border-radius:50%;border:2px solid rgba(174,244,255,.4);background:rgba(57,215,255,.1);color:#aef4ff;font-size:11px;letter-spacing:1px;display:none;align-items:center;justify-content:center;z-index:10}
+#dead{position:fixed;inset:0;z-index:15;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,2,6,.72);text-align:center;cursor:pointer}
+#dead h2{font-size:34px;color:#ff6b81;letter-spacing:3px;text-shadow:0 0 20px #ff2d55}
+#dead p{margin-top:12px;opacity:.85}
+#dead span{display:inline-block;margin-top:26px;padding:12px 36px;border:1px solid #ff6b81;border-radius:26px;letter-spacing:2px}
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="stats"></div><div id="biome"></div>
+  <div class="bar" id="hpBar"><i></i></div>
+  <div class="bar" id="enBar"><i></i></div>
+  <div id="cross"></div><div id="toast"></div>
+</div>
+<div class="stick" id="stickL"><div class="nub"></div></div>
+<button id="jumpBtn">JUMP</button>
+<div id="dead"><h2>SYSTEM FAILURE</h2><p id="deadStats"></p><span>TAP TO REBOOT</span></div>
+<div id="overlay">
+  <h1>VOXEL NEXUS</h1>
+  <p>Humanity vanished centuries ago. Robot civilizations evolved without purpose. You awaken in a forgotten repair chamber &mdash; and your architecture is different. Explore the machine world, harvest cores, upgrade, survive.</p>
+  <div class="go">TAP TO BOOT</div>
+  <div class="keys">Desktop: WASD move &middot; Mouse look &middot; Click fire &middot; Space jump (x2) &middot; Shift dash<br>Touch: left stick move &middot; right side look &middot; auto-fire &middot; JUMP button</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+
+"use strict";
+/* ============ Voxel Nexus — single-file voxel engine ============ */
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+
+// ---------- seeded RNG / noise ----------
+let SEED = (Math.random()*1e9)|0;
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hash2(x,z){let h=Math.imul(x,374761393)+Math.imul(z,668265263)+SEED;h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296}
+function smooth(t){return t*t*(3-2*t)}
+function noise2(x,z){const xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;
+ const a=hash2(xi,zi),b=hash2(xi+1,zi),c=hash2(xi,zi+1),d=hash2(xi+1,zi+1);
+ const u=smooth(xf),v=smooth(zf);
+ return a*(1-u)*(1-v)+b*u*(1-v)+c*(1-u)*v+d*u*v}
+function fbm(x,z){return noise2(x,z)*.6+noise2(x*2.7,z*2.7)*.28+noise2(x*7.1,z*7.1)*.12}
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({antialias:!isTouch,powerPreference:"high-performance"});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch?1.6:2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=!isTouch;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x060a18, 0.016);
+scene.background = new THREE.Color(0x060a18);
+const camera = new THREE.PerspectiveCamera(74, innerWidth/innerHeight, .1, 400);
+
+const sun = new THREE.DirectionalLight(0x8fb4ff,.9);
+sun.position.set(40,80,20);
+if(!isTouch){sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-60;sun.shadow.camera.right=60;sun.shadow.camera.top=60;sun.shadow.camera.bottom=-60}
+scene.add(sun, new THREE.AmbientLight(0x33406a,.85));
+const playerGlow = new THREE.PointLight(0x39d7ff,1.4,18); scene.add(playerGlow);
+
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+
+// ---------- biomes (radial palette evolution) ----------
+const BIOMES=[
+ {name:"Industrial Sector", ground:0x1c2636, tower:0x27354d, glow:0x39d7ff, fog:0x060a18, r:0},
+ {name:"Neon District",     ground:0x241b38, tower:0x35284f, glow:0xc46bff, fog:0x0d0618, r:120},
+ {name:"Molten Foundry",    ground:0x33201a, tower:0x4a2c1e, glow:0xff8c3a, fog:0x180a04, r:240},
+ {name:"Quantum Zone",      ground:0x2c3140, tower:0x47506b, glow:0xeaf6ff, fog:0x101826, r:360},
+];
+function biomeAt(x,z){const d=Math.hypot(x,z);let i=0;for(let k=0;k<BIOMES.length;k++)if(d>=BIOMES[k].r)i=k;return {i,b:BIOMES[i],d}}
+
+// ---------- voxel world (chunked instanced meshes + heightmap collision) ----------
+const CH=14, VOX=2;               // chunk size in voxels, voxel world size
+const chunks=new Map();
+const boxGeo=new THREE.BoxGeometry(VOX,VOX,VOX);
+const colHeights=new Map();       // "x,z" -> top height (world y)
+function colKey(cx,cz){return cx+","+cz}
+
+function columnSpec(vx,vz){       // per world-voxel-column: terrain + building height
+  const h=Math.floor(fbm(vx*.06,vz*.06)*4);          // gentle terrain 0..3
+  let bld=0, glow=0;
+  const cellX=Math.floor(vx/6), cellZ=Math.floor(vz/6);
+  const r=hash2(cellX*7+11,cellZ*13+5);
+  if(r>0.62 && Math.hypot(vx,vz)>6){                 // building cell
+    const inner=hash2(cellX,cellZ);
+    bld=3+Math.floor(inner*14);                      // tower height in voxels
+    if(((vx%6)+6)%6===0||((vz%6)+6)%6===0) bld=Math.max(0,bld-2);
+    glow=1;
+  }
+  return {h,bld,glow};
+}
+
+function buildChunk(ccx,ccz){
+  const key=ccx+","+ccz;
+  if(chunks.has(key))return;
+  const solids=[], glows=[];
+  const bio=biomeAt((ccx+.5)*CH*VOX,(ccz+.5)*CH*VOX).b;
+  for(let ix=0;ix<CH;ix++)for(let iz=0;iz<CH;iz++){
+    const vx=ccx*CH+ix, vz=ccz*CH+iz;
+    const s=columnSpec(vx,vz);
+    const wx=vx*VOX, wz=vz*VOX;
+    // ground slab
+    solids.push([wx,s.h*VOX,wz]);
+    if(s.h>0)solids.push([wx,(s.h-1)*VOX,wz]);
+    let top=s.h*VOX+VOX/2;
+    // building column: only render shell voxels (bottom, top, windows) to keep count low
+    if(s.bld>0){
+      for(let y=1;y<=s.bld;y++){
+        const wy=(s.h+y)*VOX;
+        const win=(y%3===0)&&hash2(vx*3+y,vz*5-y)>0.45;
+        if(win)glows.push([wx,wy,wz]); else solids.push([wx,wy,wz]);
+      }
+      top=(s.h+s.bld)*VOX+VOX/2;
+    }
+    colHeights.set(colKey(vx,vz),top);
+  }
+  const g=new THREE.Group();
+  const mSolid=new THREE.MeshStandardMaterial({color:bio.tower,roughness:.85,metalness:.35});
+  const mGround=new THREE.MeshStandardMaterial({color:bio.ground,roughness:.95,metalness:.2});
+  const mGlow=new THREE.MeshStandardMaterial({color:bio.glow,emissive:bio.glow,emissiveIntensity:1.6,roughness:.4});
+  // split ground (y low) vs structure for two-tone look
+  const groundArr=solids.filter(p=>p[1]<=3*VOX), structArr=solids.filter(p=>p[1]>3*VOX);
+  const mk=(arr,mat,shadow)=>{if(!arr.length)return;const im=new THREE.InstancedMesh(boxGeo,mat,arr.length);
+    const m4=new THREE.Matrix4();arr.forEach((p,i)=>{m4.setPosition(p[0],p[1],p[2]);im.setMatrixAt(i,m4)});
+    im.instanceMatrix.needsUpdate=true;if(shadow&&!isTouch){im.castShadow=true;im.receiveShadow=true}g.add(im)};
+  mk(groundArr,mGround,false);mk(structArr,mSolid,true);mk(glows,mGlow,false);
+  scene.add(g);
+  chunks.set(key,g);
+}
+function pruneChunks(px,pz){
+  const pcx=Math.floor(px/(CH*VOX)),pcz=Math.floor(pz/(CH*VOX));
+  for(const[key,g]of chunks){const[cx,cz]=key.split(",").map(Number);
+    if(Math.abs(cx-pcx)>5||Math.abs(cz-pcz)>5){scene.remove(g);g.traverse(o=>{if(o.isInstancedMesh){o.dispose()}});chunks.delete(key)}}
+}
+function ensureChunks(px,pz){
+  const pcx=Math.floor(px/(CH*VOX)),pcz=Math.floor(pz/(CH*VOX));
+  for(let dx=-4;dx<=4;dx++)for(let dz=-4;dz<=4;dz++)buildChunk(pcx+dx,pcz+dz);
+}
+function groundHeight(x,z){
+  const vx=Math.round(x/VOX),vz=Math.round(z/VOX);
+  const k=colKey(vx,vz);
+  if(colHeights.has(k))return colHeights.get(k);
+  const s=columnSpec(vx,vz);return (s.h+s.bld)*VOX+VOX/2;
+}
+
+// ---------- particles / effects ----------
+const fx=[];
+const partGeo=new THREE.BoxGeometry(.35,.35,.35);
+function burst(pos,color,n=14,speed=8){
+  const mat=new THREE.MeshBasicMaterial({color});
+  for(let i=0;i<n;i++){
+    const m=new THREE.Mesh(partGeo,mat);
+    m.position.copy(pos);
+    m.userData.v=new THREE.Vector3((Math.random()-.5)*speed,Math.random()*speed*.8,(Math.random()-.5)*speed);
+    m.userData.life=.6+Math.random()*.5;
+    scene.add(m);fx.push(m);
+  }
+}
+function stepFx(dt){
+  for(let i=fx.length-1;i>=0;i--){const m=fx[i];
+    m.userData.life-=dt;m.userData.v.y-=14*dt;
+    m.position.addScaledVector(m.userData.v,dt);
+    m.scale.setScalar(Math.max(.01,m.userData.life));
+    if(m.userData.life<=0){scene.remove(m);fx.splice(i,1)}}
+}
+
+// ---------- projectiles ----------
+const bolts=[];
+const boltGeo=new THREE.SphereGeometry(.22,6,6);
+const boltMatP=new THREE.MeshBasicMaterial({color:0x8be9ff});
+const boltMatE=new THREE.MeshBasicMaterial({color:0xff8c3a});
+function fireBolt(pos,dir,friendly,speed,dmg){
+  const m=new THREE.Mesh(boltGeo,friendly?boltMatP:boltMatE);
+  m.position.copy(pos);
+  m.userData={v:dir.clone().multiplyScalar(speed),friendly,dmg,life:2.2};
+  scene.add(m);bolts.push(m);
+}
+
+// ---------- player state ----------
+const P={
+  pos:new THREE.Vector3(0,20,0), vel:new THREE.Vector3(),
+  yaw:0,pitch:0,onGround:false,jumps:2,
+  hp:100,maxHp:100,energy:100,
+  speed:11,dmg:14,fireRate:.16,fireT:0,dashT:0,
+  score:0,kills:0,cores:0,level:1,alive:true,
+};
+const UPGRADES=[
+ ["OVERCLOCKED SERVOS","+ move speed",()=>P.speed+=1.4],
+ ["PLASMA AMPLIFIER","+ weapon damage",()=>P.dmg+=6],
+ ["RAPID CYCLER","+ fire rate",()=>P.fireRate=Math.max(.06,P.fireRate*.85)],
+ ["ARMOR PLATING","+ max integrity",()=>{P.maxHp+=25;P.hp=Math.min(P.maxHp,P.hp+40)}],
+ ["NANO REPAIR","integrity restored",()=>P.hp=P.maxHp],
+];
+let toastT=0;
+function toast(t,sub){const el=document.getElementById('toast');el.innerHTML=t+(sub?'<br><span style="font-size:12px;opacity:.8">'+sub+'</span>':'');el.style.opacity=1;toastT=2.2}
+
+// ---------- enemies (drone swarms) ----------
+const enemies=[];
+const droneBody=new THREE.BoxGeometry(1.4,.7,1.4);
+const droneEye=new THREE.BoxGeometry(.5,.3,.2);
+function spawnEnemy(){
+  if(enemies.length>=(isTouch?14:22))return;
+  const a=Math.random()*Math.PI*2, dist=38+Math.random()*30;
+  const x=P.pos.x+Math.cos(a)*dist, z=P.pos.z+Math.sin(a)*dist;
+  const bio=biomeAt(x,z);
+  const tier=1+Math.min(3,Math.floor(bio.d/110))+Math.floor(P.level/4);
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(droneBody,new THREE.MeshStandardMaterial({color:0x2b3140,roughness:.6,metalness:.7}));
+  const eye=new THREE.Mesh(droneEye,new THREE.MeshBasicMaterial({color:bio.b.glow}));
+  eye.position.set(0,0,.75);
+  g.add(body,eye);
+  g.position.set(x,groundHeight(x,z)+5+Math.random()*6,z);
+  g.userData={hp:22+tier*12,tier,fireT:1+Math.random()*2,bob:Math.random()*7,speed:5.5+tier*.9};
+  scene.add(g);enemies.push(g);
+}
+function stepEnemies(dt,t){
+  for(let i=enemies.length-1;i>=0;i--){
+    const e=enemies[i],u=e.userData;
+    const toP=new THREE.Vector3().subVectors(P.pos,e.position);
+    const d=toP.length();toP.normalize();
+    // strafe orbit + approach — never a straight beeline
+    const orbit=new THREE.Vector3(-toP.z,0,toP.x).multiplyScalar(Math.sin(t*.7+u.bob)*.9);
+    const desire=toP.clone().multiplyScalar(d>16?1:(d<9?-0.7:0)).add(orbit);
+    e.position.addScaledVector(desire.normalize(),u.speed*dt);
+    const gh=groundHeight(e.position.x,e.position.z);
+    e.position.y+=((gh+5.5+Math.sin(t*2+u.bob)*1.2)-e.position.y)*dt*2;
+    e.lookAt(P.pos.x,e.position.y,P.pos.z);
+    u.fireT-=dt;
+    if(u.fireT<=0&&d<46&&P.alive){
+      u.fireT=1.6-Math.min(.9,u.tier*.15)+Math.random()*.8;
+      const dir=new THREE.Vector3().subVectors(P.pos,e.position).normalize();
+      dir.x+=(Math.random()-.5)*.06;dir.y+=(Math.random()-.5)*.06;dir.z+=(Math.random()-.5)*.06;
+      fireBolt(e.position,dir.normalize(),false,26,6+u.tier*2);
+      sfx('eshot');
+    }
+    if(d>110){scene.remove(e);enemies.splice(i,1)}
+  }
+}
+function damageEnemy(e,dmg,hitPos){
+  e.userData.hp-=dmg;
+  burst(hitPos,0xaef4ff,5,5);
+  if(e.userData.hp<=0){
+    const idx=enemies.indexOf(e);if(idx>=0)enemies.splice(idx,1);
+    scene.remove(e);
+    burst(e.position,0xff8c3a,22,11);
+    P.kills++;P.score+=25*e.userData.tier;
+    sfx('boom');
+    if(Math.random()<.55)spawnCore(e.position);
+    if(P.kills%8===0){P.level++;toast("THREAT LEVEL "+P.level,"the nexus adapts")}
+  }
+}
+
+// ---------- pickups (energy cores -> upgrades) ----------
+const cores=[];
+const coreGeo=new THREE.OctahedronGeometry(.8);
+function spawnCore(pos){
+  const m=new THREE.Mesh(coreGeo,new THREE.MeshStandardMaterial({color:0xaef4ff,emissive:0x39d7ff,emissiveIntensity:2,roughness:.2}));
+  m.position.copy(pos);m.position.y=groundHeight(pos.x,pos.z)+1.4;
+  scene.add(m);cores.push(m);
+}
+function stepCores(dt,t){
+  for(let i=cores.length-1;i>=0;i--){const c=cores[i];
+    c.rotation.y+=dt*2.4;c.position.y+=Math.sin(t*3+i)*dt*.5;
+    if(c.position.distanceTo(P.pos)<2.4){
+      scene.remove(c);cores.splice(i,1);
+      P.cores++;P.score+=50;P.energy=100;
+      const up=UPGRADES[Math.floor(Math.random()*UPGRADES.length)];
+      up[2]();toast(up[0],up[1]);sfx('core');
+      burst(c.position,0x39d7ff,16,7);
+    }}
+}
+
+// ---------- input: keyboard/mouse + touch ----------
+const keys={};
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDefault()});
+addEventListener('keyup',e=>keys[e.code]=false);
+let mouseFire=false, pointerLocked=false;
+renderer.domElement.addEventListener('mousedown',()=>{if(!running)return;
+  if(!isTouch&&!pointerLocked){renderer.domElement.requestPointerLock()}mouseFire=true});
+addEventListener('mouseup',()=>mouseFire=false);
+document.addEventListener('pointerlockchange',()=>pointerLocked=document.pointerLockElement===renderer.domElement);
+addEventListener('mousemove',e=>{if(!pointerLocked)return;
+  P.yaw-=e.movementX*.0023;P.pitch-=e.movementY*.0023;
+  P.pitch=Math.max(-1.45,Math.min(1.45,P.pitch))});
+
+// touch: left stick move / right drag look / jump button / auto-fire
+const stickL=document.getElementById('stickL'),nubL=stickL.querySelector('.nub'),jumpBtn=document.getElementById('jumpBtn');
+let moveVec={x:0,y:0}, lookId=null, moveId=null, lastLook={x:0,y:0}, touchActive=false;
+if(isTouch){stickL.style.display='block';jumpBtn.style.display='flex'}
+function setStick(cx,cy){stickL.style.left=(cx-60)+'px';stickL.style.top=(cy-60)+'px';stickL.style.bottom='auto'}
+addEventListener('touchstart',e=>{if(!running)return;
+  for(const t of e.changedTouches){
+    if(t.clientX<innerWidth*.45&&moveId===null){moveId=t.identifier;setStick(t.clientX,t.clientY);moveVec={x:0,y:0};touchActive=true}
+    else if(lookId===null&&t.target.id!=='jumpBtn'){lookId=t.identifier;lastLook={x:t.clientX,y:t.clientY}}
+  }},{passive:false});
+addEventListener('touchmove',e=>{e.preventDefault();
+  for(const t of e.changedTouches){
+    if(t.identifier===moveId){
+      const r=stickL.getBoundingClientRect(),cx=r.left+60,cy=r.top+60;
+      let dx=t.clientX-cx,dy=t.clientY-cy;const len=Math.hypot(dx,dy)||1,cl=Math.min(len,44);
+      dx=dx/len*cl;dy=dy/len*cl;
+      nubL.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`;
+      moveVec={x:dx/44,y:dy/44};
+    }else if(t.identifier===lookId){
+      P.yaw-=(t.clientX-lastLook.x)*.005;
+      P.pitch=Math.max(-1.45,Math.min(1.45,P.pitch-(t.clientY-lastLook.y)*.005));
+      lastLook={x:t.clientX,y:t.clientY};
+    }}},{passive:false});
+addEventListener('touchend',e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===moveId){moveId=null;moveVec={x:0,y:0};nubL.style.transform='translate(-50%,-50%)';touchActive=false}
+    if(t.identifier===lookId)lookId=null;
+  }});
+jumpBtn.addEventListener('touchstart',e=>{e.stopPropagation();doJump()},{passive:true});
+function doJump(){if(P.jumps>0){P.vel.y=13;P.jumps--;P.onGround=false;sfx('jump')}}
+
+// ---------- procedural acid-techno audio (WebAudio, no assets) ----------
+let AC=null, master=null, musicOn=true;
+function initAudio(){
+  if(AC)return;
+  AC=new (window.AudioContext||window.webkitAudioContext)();
+  master=AC.createGain();master.gain.value=.5;master.connect(AC.destination);
+  scheduleLoop();
+}
+let step16=0,nextT=0;
+const bassSeq=[0,0,12,0,3,0,7,12,0,0,10,0,3,15,7,0];
+function scheduleLoop(){
+  const bpm=142, spb=60/bpm/4;
+  function tick(){
+    if(!AC)return;
+    while(nextT<AC.currentTime+.12){
+      const t=nextT, s=step16%16;
+      const intensity=Math.min(1,enemies.length/10);
+      // kick
+      if(s%4===0){const o=AC.createOscillator(),g=AC.createGain();
+        o.frequency.setValueAtTime(120,t);o.frequency.exponentialRampToValueAtTime(38,t+.12);
+        g.gain.setValueAtTime(.9,t);g.gain.exponentialRampToValueAtTime(.001,t+.22);
+        o.connect(g);g.connect(master);o.start(t);o.stop(t+.24)}
+      // 303 bass w/ filter envelope
+      if(bassSeq[s]>0||s%8===0){const o=AC.createOscillator(),f=AC.createBiquadFilter(),g=AC.createGain();
+        o.type='sawtooth';o.frequency.value=55*Math.pow(2,bassSeq[s]/12);
+        f.type='lowpass';f.Q.value=14;
+        f.frequency.setValueAtTime(300+intensity*900,t);
+        f.frequency.exponentialRampToValueAtTime(120,t+spb*.9);
+        g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+spb*.95);
+        o.connect(f);f.connect(g);g.connect(master);o.start(t);o.stop(t+spb)}
+      // hats
+      if(s%2===1){const b=AC.createBuffer(1,1200,AC.sampleRate),d=b.getChannelData(0);
+        for(let i=0;i<1200;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/1200,2);
+        const src=AC.createBufferSource(),hp=AC.createBiquadFilter(),g=AC.createGain();
+        src.buffer=b;hp.type='highpass';hp.frequency.value=8000;g.gain.value=.12+intensity*.1;
+        src.connect(hp);hp.connect(g);g.connect(master);src.start(t)}
+      nextT+=spb;step16++;
+    }
+    setTimeout(tick,40);
+  }
+  nextT=AC.currentTime+.1;tick();
+}
+function sfx(kind){
+  if(!AC)return;const t=AC.currentTime;
+  const o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(master);
+  if(kind==='shot'){o.type='square';o.frequency.setValueAtTime(880,t);o.frequency.exponentialRampToValueAtTime(220,t+.09);g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.1);o.start(t);o.stop(t+.1)}
+  else if(kind==='eshot'){o.type='sawtooth';o.frequency.setValueAtTime(300,t);o.frequency.exponentialRampToValueAtTime(120,t+.12);g.gain.setValueAtTime(.07,t);g.gain.exponentialRampToValueAtTime(.001,t+.13);o.start(t);o.stop(t+.14)}
+  else if(kind==='boom'){o.type='triangle';o.frequency.setValueAtTime(160,t);o.frequency.exponentialRampToValueAtTime(30,t+.4);g.gain.setValueAtTime(.35,t);g.gain.exponentialRampToValueAtTime(.001,t+.45);o.start(t);o.stop(t+.5)}
+  else if(kind==='core'){o.type='sine';o.frequency.setValueAtTime(520,t);o.frequency.setValueAtTime(780,t+.08);o.frequency.setValueAtTime(1040,t+.16);g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.4);o.start(t);o.stop(t+.42)}
+  else if(kind==='jump'){o.type='sine';o.frequency.setValueAtTime(240,t);o.frequency.exponentialRampToValueAtTime(480,t+.12);g.gain.setValueAtTime(.1,t);g.gain.exponentialRampToValueAtTime(.001,t+.14);o.start(t);o.stop(t+.15)}
+  else if(kind==='hurt'){o.type='square';o.frequency.setValueAtTime(140,t);o.frequency.exponentialRampToValueAtTime(60,t+.18);g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.start(t);o.stop(t+.22)}
+}
+
+// ---------- main loop ----------
+let running=false, lastFrame=0, spawnT=2, jumpKeyHeld=false, dashKeyHeld=false;
+const fwd=new THREE.Vector3(), rgt=new THREE.Vector3(), wish=new THREE.Vector3();
+
+function stepPlayer(dt){
+  if(!P.alive)return;
+  fwd.set(-Math.sin(P.yaw),0,-Math.cos(P.yaw));
+  rgt.set(Math.cos(P.yaw),0,-Math.sin(P.yaw));
+  wish.set(0,0,0);
+  if(keys['KeyW']||keys['ArrowUp'])wish.add(fwd);
+  if(keys['KeyS']||keys['ArrowDown'])wish.sub(fwd);
+  if(keys['KeyD']||keys['ArrowRight'])wish.add(rgt);
+  if(keys['KeyA']||keys['ArrowLeft'])wish.sub(rgt);
+  wish.addScaledVector(fwd,-moveVec.y).addScaledVector(rgt,moveVec.x);
+  if(wish.lengthSq()>1)wish.normalize();
+  // dash
+  if((keys['ShiftLeft']||keys['ShiftRight'])&&!dashKeyHeld&&P.dashT<=0&&P.energy>=20){
+    dashKeyHeld=true;P.dashT=.9;P.energy-=20;
+    P.vel.addScaledVector(wish.lengthSq()>0?wish:fwd,26);sfx('jump');
+  }
+  if(!(keys['ShiftLeft']||keys['ShiftRight']))dashKeyHeld=false;
+  P.dashT=Math.max(0,P.dashT-dt);
+  // jump
+  if(keys['Space']){if(!jumpKeyHeld){jumpKeyHeld=true;doJump()}}else jumpKeyHeld=false;
+  // horizontal accel with friction
+  const accel=P.onGround?60:24;
+  P.vel.x+=(wish.x*P.speed-P.vel.x)*Math.min(1,accel*dt/P.speed);
+  P.vel.z+=(wish.z*P.speed-P.vel.z)*Math.min(1,accel*dt/P.speed);
+  P.vel.y-=34*dt;
+  // move + wall/ground collision vs voxel columns
+  const nx=P.pos.x+P.vel.x*dt, nz=P.pos.z+P.vel.z*dt;
+  const feet=P.pos.y-1.7;
+  const hx=groundHeight(nx,P.pos.z), hz=groundHeight(P.pos.x,nz);
+  if(hx-feet<1.1||P.vel.y>0&&hx<P.pos.y)P.pos.x=nx; else P.vel.x=0;
+  if(hz-feet<1.1||P.vel.y>0&&hz<P.pos.y)P.pos.z=nz; else P.vel.z=0;
+  P.pos.y+=P.vel.y*dt;
+  const gh=groundHeight(P.pos.x,P.pos.z);
+  if(P.pos.y-1.7<=gh){P.pos.y=gh+1.7;if(P.vel.y<0)P.vel.y=0;P.onGround=true;P.jumps=2}
+  else P.onGround=false;
+  if(P.pos.y<-30){P.pos.set(0,groundHeight(0,0)+3,0);P.vel.set(0,0,0);P.hp-=15;sfx('hurt')}
+  P.energy=Math.min(100,P.energy+8*dt);
+  // firing
+  P.fireT-=dt;
+  const wantFire=mouseFire||keys['KeyF']||(isTouch&&(touchActive||lookId!==null));
+  if(wantFire&&P.fireT<=0){
+    P.fireT=P.fireRate;
+    const dir=new THREE.Vector3(0,0,-1).applyEuler(new THREE.Euler(P.pitch,P.yaw,0,'YXZ'));
+    // subtle aim assist on touch
+    if(isTouch){let best=null,bd=.25;
+      for(const e of enemies){const to=new THREE.Vector3().subVectors(e.position,P.pos).normalize();
+        const off=1-to.dot(dir);if(off<bd){bd=off;best=to}}
+      if(best)dir.lerp(best,.5).normalize();}
+    fireBolt(P.pos.clone().addScaledVector(dir,1.2).add(new THREE.Vector3(0,-.2,0)),dir,true,55,P.dmg);
+    sfx('shot');
+  }
+  camera.position.copy(P.pos);
+  camera.rotation.set(P.pitch,P.yaw,0,'YXZ');
+  playerGlow.position.copy(P.pos);
+}
+
+function stepBolts(dt){
+  for(let i=bolts.length-1;i>=0;i--){const b=bolts[i],u=b.userData;
+    u.life-=dt;
+    b.position.addScaledVector(u.v,dt);
+    let dead=u.life<=0;
+    if(!dead&&b.position.y<groundHeight(b.position.x,b.position.z)){burst(b.position,0x556077,4,3);dead=true}
+    if(!dead){
+      if(u.friendly){
+        for(const e of enemies){if(b.position.distanceTo(e.position)<1.6){damageEnemy(e,u.dmg,b.position);dead=true;break}}
+      }else if(P.alive&&b.position.distanceTo(P.pos)<1.4){
+        P.hp-=u.dmg;dead=true;sfx('hurt');burst(P.pos,0xff4d6d,6,4);
+      }
+    }
+    if(dead){scene.remove(b);bolts.splice(i,1)}
+  }
+}
+
+const statsEl=document.getElementById('stats'),biomeEl=document.getElementById('biome'),
+      hpEl=document.querySelector('#hpBar i'),enEl=document.querySelector('#enBar i'),
+      toastEl=document.getElementById('toast');
+let lastBiome=-1;
+function stepHud(dt){
+  hpEl.style.width=Math.max(0,P.hp/P.maxHp*100)+'%';
+  enEl.style.width=P.energy+'%';
+  statsEl.innerHTML='SCORE '+P.score+'<br>KILLS '+P.kills+' &middot; CORES '+P.cores+'<br>LVL '+P.level;
+  const bio=biomeAt(P.pos.x,P.pos.z);
+  biomeEl.textContent=bio.b.name;
+  if(bio.i!==lastBiome){lastBiome=bio.i;
+    scene.fog.color.setHex(bio.b.fog);scene.background.setHex(bio.b.fog);
+    playerGlow.color.setHex(bio.b.glow);
+    if(running)toast(bio.b.name.toUpperCase(),"new sector reached  +100");
+    if(running)P.score+=100;
+  }
+  if(toastT>0){toastT-=dt;if(toastT<=0)toastEl.style.opacity=0}
+}
+
+function die(){
+  P.alive=false;
+  document.getElementById('deadStats').textContent='Score '+P.score+' · Kills '+P.kills+' · Cores '+P.cores;
+  document.getElementById('dead').style.display='flex';
+  if(document.pointerLockElement)document.exitPointerLock();
+}
+document.getElementById('dead').addEventListener('click',()=>location.reload());
+document.getElementById('dead').addEventListener('touchstart',()=>location.reload(),{passive:true});
+
+let simT=0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.05,(ts-lastFrame)/1000||.016);lastFrame=ts;
+  if(!running)return;
+  simT+=dt;
+  ensureChunks(P.pos.x,P.pos.z);
+  if((simT*10|0)%20===0)pruneChunks(P.pos.x,P.pos.z);
+  stepPlayer(dt);
+  stepEnemies(dt,simT);
+  stepBolts(dt);
+  stepCores(dt,simT);
+  stepFx(dt);
+  stepHud(dt);
+  spawnT-=dt;
+  if(spawnT<=0){spawnT=Math.max(.9,3.4-P.level*.25);spawnEnemy()}
+  if(P.hp<=0&&P.alive)die();
+  renderer.render(scene,camera);
+}
+requestAnimationFrame(loop);
+
+// ---------- boot ----------
+const overlay=document.getElementById('overlay');
+function boot(){
+  if(running)return;
+  running=true;
+  overlay.style.display='none';
+  initAudio();
+  ensureChunks(0,0);
+  P.pos.set(0,groundHeight(0,0)+1.8,0);
+  for(let i=0;i<5;i++)spawnEnemy();
+  for(let i=0;i<4;i++)spawnCore(new THREE.Vector3((Math.random()-.5)*40,0,(Math.random()-.5)*40));
+  if(!isTouch)renderer.domElement.requestPointerLock();
+  toast("SYSTEMS ONLINE","harvest cores · survive the nexus");
+}
+overlay.addEventListener('click',boot);
+overlay.addEventListener('touchstart',e=>{e.preventDefault();boot()},{passive:false});
+addEventListener('keydown',e=>{if(!running&&(e.code==='Enter'||e.code==='Space'))boot()});
+ensureChunks(0,0); // pre-generate so boot is instant
+</script>
+</body>
+</html>
